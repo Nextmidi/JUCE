@@ -222,6 +222,23 @@ public:
     */
     size_t getMaxParallelThreadCount() const;
 
+    /** Returns an owned Mach send right representing this workgroup on macOS.
+
+        This may be used to share a workgroup with another process. Call this on a control
+        thread. The caller must release the returned send right with mach_port_deallocate().
+        Returns zero for an empty workgroup, on failure, or on unsupported platforms.
+    */
+    uint32_t copyNativePort() const;
+
+    /** Imports a Mach send right exported by copyNativePort() on macOS.
+
+        Call this on a control thread. The caller retains ownership of the supplied send right
+        and may release it after this function returns. The returned workgroup retains its own
+        reference to the underlying native workgroup.
+        Returns an empty workgroup for a zero port, on failure, or on unsupported platforms.
+    */
+    static AudioWorkgroup fromNativePort (uint32_t port);
+
 private:
     const WorkgroupProvider* getWorkgroupProvider() const { return erased != nullptr ? erased() : nullptr; }
 

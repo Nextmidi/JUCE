@@ -274,3 +274,7 @@ namespace juce
 
  #include "native/juce_Midi_windows.cpp"
 #endif
+
+#if JUCE_UNIT_TESTS
+ #include "audio_io/juce_AudioWorkgroup_test.cpp"
+#endif

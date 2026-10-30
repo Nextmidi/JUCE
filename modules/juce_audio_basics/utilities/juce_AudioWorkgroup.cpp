@@ -245,4 +245,44 @@ AudioWorkgroup makeRealAudioWorkgroup (os_workgroup_t handle)
 
 #endif
 
+uint32_t AudioWorkgroup::copyNativePort() const
+{
+   #if JUCE_MAC && JUCE_AUDIOWORKGROUP_TYPES_AVAILABLE
+    if (@available (macOS 11.0, *))
+    {
+        if (auto workgroup = WorkgroupProvider::getWorkgroup (*this))
+        {
+            mach_port_t port = MACH_PORT_NULL;
+
+            if (os_workgroup_copy_port (workgroup, &port) == 0)
+                return port;
+        }
+    }
+   #endif
+
+    return 0;
+}
+
+AudioWorkgroup AudioWorkgroup::fromNativePort (uint32_t port)
+{
+   #if JUCE_MAC && JUCE_AUDIOWORKGROUP_TYPES_AVAILABLE
+    if (@available (macOS 11.0, *))
+    {
+        if (port != 0)
+        {
+            if (auto workgroup = os_workgroup_create_with_port ("JUCE imported audio workgroup", port))
+            {
+                auto result = makeRealAudioWorkgroup (workgroup);
+                os_release (workgroup);
+                return result;
+            }
+        }
+    }
+   #else
+    ignoreUnused (port);
+   #endif
+
+    return {};
+}
+
 } // namespace juce
