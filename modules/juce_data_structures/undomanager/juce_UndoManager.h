@@ -84,6 +84,13 @@ public:
     /** Deletes all stored actions in the list. */
     void clearUndoHistory();
 
+    /** Discards history until isOverBudget returns false or no actions remain.
+        This explicit budget takes precedence over the minimum transaction count.
+        The redo stash is discarded first, then the oldest undo transactions, and
+        finally the furthest redo transactions. Call between transactions.
+    */
+    void pruneHistoryToFit (const std::function<bool()>& isOverBudget);
+
     /** Returns the current amount of space to use for storing UndoableAction objects.
         @see setMaxNumberOfStoredUnits
     */

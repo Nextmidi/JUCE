@@ -58,19 +58,47 @@ struct UndoManager::ActionSet
         return true;
     }
 
-    int getTotalSize() const
+    int getTotalSize() const noexcept { return totalSize; }
+
+    int addAction (std::unique_ptr<UndoableAction> action)
     {
-        int total = 0;
+        lastActionSize = action->getSizeInUnits();
+        totalSize += lastActionSize;
+        actions.add (std::move (action));
+        return lastActionSize;
+    }
 
-        for (auto* a : actions)
-            total += a->getSizeInUnits();
+    int removeLastAction()
+    {
+        const auto removedSize = lastActionSize;
+        totalSize -= removedSize;
+        actions.removeLast();
+        return removedSize;
+    }
 
-        return total;
+    int refreshSizeAfterReplay()
+    {
+        // Replay can replace an action's saved state. Compare the new size
+        // to what was charged, and use that same charge when discarding it.
+        const auto previousSize = totalSize;
+        totalSize = lastActionSize = 0;
+
+        for (auto* action : actions)
+        {
+            lastActionSize = action->getSizeInUnits();
+            totalSize += lastActionSize;
+        }
+
+        return totalSize - previousSize;
     }
 
     OwnedArray<UndoableAction> actions;
     String name;
     Time time { Time::getCurrentTime() };
+
+private:
+    int totalSize = 0;
+    int lastActionSize = 0;
 };
 
 //==============================================================================
@@ -90,6 +118,35 @@ void UndoManager::clearUndoHistory()
     stashedFutureTransactions.clear();
     totalUnitsStored = 0;
     nextIndex = 0;
+    sendChangeMessage();
+}
+
+void UndoManager::pruneHistoryToFit (const std::function<bool()>& isOverBudget)
+{
+    jassert (! isPerformingUndoRedo());
+
+    if (isPerformingUndoRedo() || ! isOverBudget())
+        return;
+
+    stashedFutureTransactions.clear();
+
+    while (! transactions.isEmpty() && isOverBudget())
+    {
+        if (nextIndex > 0)
+        {
+            totalUnitsStored -= transactions.getFirst()->getTotalSize();
+            transactions.remove (0);
+            --nextIndex;
+        }
+        else
+        {
+            totalUnitsStored -= transactions.getLast()->getTotalSize();
+            transactions.removeLast();
+        }
+    }
+
+    jassert (totalUnitsStored >= 0);
+    beginNewTransaction();
     sendChangeMessage();
 }
 
@@ -142,8 +199,7 @@ bool UndoManager::perform (UndoableAction* newAction)
                     if (auto coalescedAction = lastAction->createCoalescedAction (action.get()))
                     {
                         action.reset (coalescedAction);
-                        totalUnitsStored -= lastAction->getSizeInUnits();
-                        actionSet->actions.removeLast();
+                        totalUnitsStored -= actionSet->removeLastAction();
                     }
                 }
             }
@@ -154,8 +210,7 @@ bool UndoManager::perform (UndoableAction* newAction)
                 ++nextIndex;
             }
 
-            totalUnitsStored += action->getSizeInUnits();
-            actionSet->actions.add (std::move (action));
+            totalUnitsStored += actionSet->addAction (std::move (action));
             newTransaction = false;
 
             moveFutureTransactionsToStash();
@@ -210,8 +265,6 @@ void UndoManager::dropOldTransactionsIfTooLarge()
         transactions.remove (0);
         --nextIndex;
 
-        // if this fails, then some actions may not be returning
-        // consistent results from their getSizeInUnits() method
         jassert (totalUnitsStored >= 0);
     }
 }
@@ -259,7 +312,10 @@ bool UndoManager::undo()
         const ScopedValueSetter<bool> setter (isInsideUndoRedoCall, true);
 
         if (s->undo())
+        {
+            totalUnitsStored += s->refreshSizeAfterReplay();
             --nextIndex;
+        }
         else
             clearUndoHistory();
 
@@ -278,7 +334,10 @@ bool UndoManager::redo()
         const ScopedValueSetter<bool> setter (isInsideUndoRedoCall, true);
 
         if (s->perform())
+        {
+            totalUnitsStored += s->refreshSizeAfterReplay();
             ++nextIndex;
+        }
         else
             clearUndoHistory();
 
