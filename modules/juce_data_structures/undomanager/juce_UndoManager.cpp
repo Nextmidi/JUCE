@@ -87,6 +87,7 @@ UndoManager::~UndoManager()
 void UndoManager::clearUndoHistory()
 {
     transactions.clear();
+    stashedFutureTransactions.clear();
     totalUnitsStored = 0;
     nextIndex = 0;
     sendChangeMessage();
